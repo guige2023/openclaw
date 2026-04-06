@@ -162,17 +162,34 @@ function formatAjvErrors(errors: ErrorObject[] | null | undefined): JsonSchemaVa
   });
 }
 
+function normalizeSchemaForAjv(schema: Record<string, unknown>): Record<string, unknown> {
+  // AJV 8.x does not support JSON Schema draft/2020-12.
+  // If the schema declares $schema: draft/2020-12, strip it so AJV
+  // falls back to its default (draft-07) and stops erroring about
+  // "no schema with key or ref https://json-schema.org/draft/2020-12/schema".
+  if (schema.$schema === "https://json-schema.org/draft/2020-12/schema") {
+    const { $schema: _unused, ...rest } = schema;
+    return rest;
+  }
+  return schema;
+}
+
 export function validateJsonSchemaValue(params: {
   schema: Record<string, unknown>;
   cacheKey: string;
   value: unknown;
   applyDefaults?: boolean;
 }): { ok: true; value: unknown } | { ok: false; errors: JsonSchemaValidationError[] } {
-  const cacheKey = params.applyDefaults ? `${params.cacheKey}::defaults` : params.cacheKey;
+  const normalizedSchema = normalizeSchemaForAjv(params.schema);
+  const cacheKey = params.applyDefaults
+    ? `${params.cacheKey}::defaults`
+    : `${params.cacheKey}::${JSON.stringify(normalizedSchema)}`;
   let cached = schemaCache.get(cacheKey);
-  if (!cached || cached.schema !== params.schema) {
-    const validate = getAjv(params.applyDefaults ? "defaults" : "default").compile(params.schema);
-    cached = { validate, schema: params.schema };
+  if (!cached || cached.schema !== normalizedSchema) {
+    const validate = getAjv(params.applyDefaults ? "defaults" : "default").compile(
+      normalizedSchema,
+    );
+    cached = { validate, schema: normalizedSchema };
     schemaCache.set(cacheKey, cached);
   }
 
